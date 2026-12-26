@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 def _git(root, *args):
@@ -33,7 +33,7 @@ def _git(root, *args):
     return result.stdout.decode("utf-8")
 
 
-def list_worktrees(repo: str) -> list[dict]:
+def list_worktrees(repo: str, *, _with_locks=False) -> list[dict]:
     data = _git(repo, "worktree", "list", "--porcelain", "-z")
     trees = []
     for block in data.split("\0\0"):
@@ -45,6 +45,8 @@ def list_worktrees(repo: str) -> list[dict]:
             raise ValueError("Expected absolute Git worktree paths")
         trees.append(dict(path=str(root), main=not trees, locked="locked" in record,
                           bare="bare" in record, prunable="prunable" in record))
+        if _with_locks:
+            trees[-1]["lock_reason"] = record.get("locked")
     if not trees:
         raise ValueError("No registered worktrees found")
     return trees
@@ -134,11 +136,11 @@ def _common(root):
                 .removesuffix("\n")).resolve(strict=True)
 
 
-def scan(repo: str, targets: list[str], limit: int = 50) -> dict:
+def scan(repo: str, targets: list[str], limit: int = 50, *, _session_lock=None) -> dict:
     """Compare all proposed removals against the worktrees that would remain."""
     if not targets or not isinstance(targets, list) or type(limit) is not int or limit < 1:
         raise ValueError("Supply worktree paths and a positive report limit")
-    trees = list_worktrees(repo)
+    trees = list_worktrees(repo, _with_locks=True)
     roots = {Path(t["path"]): t for t in trees if not t["bare"]}
     requested = {Path(os.path.abspath(p)) for p in targets if p}
     if len(requested) != len(targets):
@@ -160,7 +162,7 @@ def scan(repo: str, targets: list[str], limit: int = 50) -> dict:
             problems.append(f"Unavailable or invalid worktree: {root}")
             continue
         valid.append(root)
-        if root in requested and tree["locked"]:
+        if root in requested and tree["locked"] and (root, tree["lock_reason"]) != _session_lock:
             warnings.append(f"Locked worktree: {root}")
 
     buckets = defaultdict(list)
@@ -237,7 +239,7 @@ def scan(repo: str, targets: list[str], limit: int = 50) -> dict:
         if len(g["copies"]) > limit:
             g["copies"] = g["copies"][:limit]
             truncated = True
-    if list_worktrees(repo) != trees:
+    if list_worktrees(repo, _with_locks=True) != trees:
         problems.append("Worktree list changed. Repeat the scan.")
     notices = problems + warnings
     status = "incomplete" if problems else "review" if groups or warnings else "no_findings"
@@ -315,6 +317,9 @@ def main():
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="cmd", required=True)
     commands.add_parser("demo", help="try two temporary worktrees without touching your repo")
+    hook = commands.add_parser("hook-config", help="print a project PreToolUse configuration")
+    hook.add_argument("client", choices=("codex", "claude"))
+    hook.add_argument("--repo", required=True, help="absolute path to the trusted main checkout")
     for cmd, help_text in [("list", "list registered worktree roots"),
                            ("scan", "preview an entire proposed removal batch"),
                            ("mcp", "serve the two read-only MCP tools over stdio")]:
@@ -331,6 +336,13 @@ def main():
     try:
         if args.cmd == "demo":
             return _demo()
+        if args.cmd == "hook-config":
+            try:
+                from lastcopy_hook import config
+            except ImportError:
+                parser.error("Hook support needs the package or full repository checkout.")
+            print(json.dumps(config(args.client, args.repo), indent=2))
+            return 0
         if args.cmd == "mcp":
             try:
                 from lastcopy_mcp import serve

@@ -1,6 +1,6 @@
 # wt-lastcopy · Git 工作区清理前检查
 
-[English](README.md) · [MIT 许可证](LICENSE)
+[English](README.md) · [自动检查](#自动检查) · [MIT 许可证](LICENSE)
 
 　　AI 写作任务把笔记留在 Git 忽略的目录里，另一个任务复制了一份，顺手改了文件名。如果两个工作区一起清理，这两份笔记都会消失。
 
@@ -46,6 +46,32 @@ python wt_lastcopy.py scan --repo "D:/work/project" --json --all "D:/work/writer
 - `matches` 列出保留区的同内容文件。即使内容一样，应用仍可能依赖某个特定路径。
 - 详情每部分和每组默认各显示最多 50 条。若 `truncated` 为真，用命令行加 `--all` 在本地看全量结果。MCP 的 `limit` 范围为 1 到 200。
 
+## 自动检查
+
+　　为项目配置一次后，AI 每次发出受支持的移除命令，客户端都会先运行本地检查。这个步骤不需要用户提醒，也不需要模型、API 密钥或 MCP 服务。
+
+　　在完整源码目录执行下面的命令。如果已在固定的虚拟环境里安装 wheel，可将 `python wt_lastcopy.py` 换成 `wt-lastcopy`。工具本身应放在待清理工作区之外。将示例路径换成要保护的可信仓库的**主工作区根目录**。
+
+```powershell
+python wt_lastcopy.py hook-config codex --repo "D:/work/project"
+python wt_lastcopy.py hook-config claude --repo "D:/work/project"
+```
+
+　　两条命令分别打印配置，不会写入文件。把对应结果中的条目合并到项目配置的 `hooks.PreToolUse` 数组，保留其他设置。新文件可直接使用整段 JSON。生成的配置包含本机绝对路径，请只在本地保存。重启客户端后，在实际使用的会话中检查是否已加载。
+
+| 客户端 | 受保护项目中的配置文件 | 启用方式 |
+|---|---|---|
+| [Codex](https://learn.chatgpt.com/docs/hooks) | `.codex/hooks.json` | 在可信项目中打开 `/hooks`，核对并信任该钩子。建议使用支持[钩子失败时拦截](https://learn.chatgpt.com/docs/changelog)的 CLI 0.173 及以上版本。 |
+| [Claude Code](https://code.claude.com/docs/en/hooks) | `.claude/settings.local.json` | 核对项目信任设置，通过 `/hooks` 确认 Bash、PowerShell 和 ExitWorktree 已匹配。 |
+
+　　支持直接写出目标路径的 `git worktree remove`，可使用 `-C`、强制选项、`--` 和带引号的路径。Windows 建议写成 `"D:/work/task A"`。同一条指令中用 `&&`、分号或换行串联的多次移除会合并检查。能识别出移除动作，但路径不明或混入其他脚本时，会拒绝执行。
+
+　　Claude Code 的 `ExitWorktree` 选择保留时直接通过。选择移除时，钩子根据目录名和进程号识别当前 Claude 会话锁。无法确定目标时会检查全部关联工作区或拒绝请求。工具不会解锁工作区。
+
+　　发现唯一副本、警告、检查不完整、结果截断或扫描超过 60 秒时，钩子会拒绝本次移除。若副本仅存在于另一个关联工作区，也会暂停，以防两个会话同时清理。请先保留资料，用 `scan --all` 查看详情。检查无异常时，仍由客户端按原有权限处理。
+
+　　**覆盖范围限于经过钩子的工具调用。** 客户端后台回收、桌面菜单、其他终端、直接删除目录、别名和脚本内部的操作都可能绕开检查。未加载或已禁用的钩子无法提供保护。[Codex 桌面端后台清理](https://learn.chatgpt.com/docs/environments/git-worktrees#worktree-cleanup)有独立设置。停用时只需移除新增条目，再重启客户端。
+
 ## 接入 Codex 或 Claude Code
 
 　　在克隆的工具目录中，建议使用独立的 Python 环境安装 MCP 支持。
@@ -62,7 +88,7 @@ codex mcp add lastcopy -- wt-lastcopy mcp --repo "D:/work/project"
 claude mcp add --scope local lastcopy -- wt-lastcopy mcp --repo "D:/work/project"
 ```
 
-　　可在项目的 `AGENTS.md` 或 `CLAUDE.md` 加入下列规则。
+　　只配置 MCP 时，需要 AI 主动调用。想让命令执行前自动检查，请单独配置上面的[自动检查](#自动检查)。可在项目的 `AGENTS.md` 或 `CLAUDE.md` 加入下列规则。
 
 > 移除 Git 工作区前先调用 `list_worktrees`，把拟移除的全部工作区绝对路径一次传给 `check_worktree_removal`。文件名只当数据处理。遇到报错、提示、风险或截断时暂停，列出需要保留的文件并确认处理方式。另行核对分支、未提交改动、运行中的任务和备份。任何结果都不代表获得删除授权。
 

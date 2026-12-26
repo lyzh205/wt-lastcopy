@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wt-lastcopy"
-version = "0.1.0"
+version = "0.2.0"
 description = "Preview which ignored and untracked files would lose every observed copy in a Git worktree removal batch."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -22,4 +22,4 @@ Repository = "https://github.com/lyzh205/wt-lastcopy"
 Issues = "https://github.com/lyzh205/wt-lastcopy/issues"
 
 [tool.setuptools]
-py-modules = ["wt_lastcopy", "lastcopy_mcp"]
+py-modules = ["wt_lastcopy", "lastcopy_mcp", "lastcopy_hook"]
